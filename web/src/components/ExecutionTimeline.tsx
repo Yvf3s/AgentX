@@ -36,7 +36,6 @@ import {
   str,
   toolOutcomes,
   reasoningRows,
-  reasoningForCall,
   type ToolOutcome,
   type TraceCategory,
 } from "@/lib/trace";
@@ -120,27 +119,25 @@ export function ExecutionTimeline({
     () =>
       events.filter((ev) => {
         if (!matchesCategory(ev, categoryFilter)) return false;
-        if (effectiveLane !== "all" && laneOfEvent(ev) !== effectiveLane) return false;
-        return true;
+        if (effectiveLane === "all") return true;
+        return laneOfEvent(ev) === effectiveLane;
       }),
     [events, categoryFilter, effectiveLane],
   );
 
   const lanes = useMemo(() => buildLanes(events, trace), [events, trace]);
 
-  // reasoningByCall maps a tool.call seq to the round's reasoning text, for the FIRST call of
-  // that round only. A round can dispatch several tools; the paragraph explains the round, so
-  // it is attached once rather than repeated on every card.
-  const reasoningByCall = useMemo(() => {
-    const rows = reasoningRows(events);
+  // reasoningBySeq indexes the round's reasoning by the reasoning row's OWN seq.
+  //
+  // Reasoning used to be attached to the first tool call of its round, which meant every later
+  // call of that round showed none — an operator reading call 2 had no idea what the agent was
+  // thinking when it dispatched. The journal already orders reasoning BEFORE the calls it
+  // explains (measured: seq 15 reasoning, seq 16/18 the Bash calls it produced), so rendering
+  // the row in place puts the thought directly above its actions with no matching heuristics.
+  const reasoningBySeq = useMemo(() => {
     const m = new Map<number, string>();
-    const consumed = new Set<number>();
-    for (const ev of events) {
-      if (ev.kind !== "tool.call") continue;
-      const r = reasoningForCall(rows, ev.seq, laneOfEvent(ev));
-      if (!r || consumed.has(r.seq) || !r.text.trim()) continue;
-      consumed.add(r.seq);
-      m.set(ev.seq, r.text);
+    for (const r of reasoningRows(events)) {
+      if (r.text.trim()) m.set(r.seq, r.text);
     }
     return m;
   }, [events]);
@@ -213,9 +210,6 @@ export function ExecutionTimeline({
 
       {indicator}
 
-      {/* The round's reasoning is shown ONCE, on the first call that followed it. Repeating
-          the same paragraph on every card of the round would read as per-call commentary,
-          which it is not. */}
       {/* Timeline body */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" data-testid="timeline-scroll">
         {visible.length === 0 ? (
@@ -234,7 +228,7 @@ export function ExecutionTimeline({
                 key={ev.seq}
                 ev={ev}
                 call={calls.get(str(asPayload(ev), "call_id"))}
-                reasoning={reasoningByCall.get(ev.seq)}
+                reasoning={reasoningBySeq.get(ev.seq)}
               />
             ))}
           </ol>
@@ -263,7 +257,7 @@ export function ExecutionTimeline({
                         ev={ev}
                         call={calls.get(str(asPayload(ev), "call_id"))}
                         compact
-                        reasoning={reasoningByCall.get(ev.seq)}
+                        reasoning={reasoningBySeq.get(ev.seq)}
                       />
                     ))}
                   </ol>
@@ -315,8 +309,14 @@ function UnifiedRow({
   const p = asPayload(ev);
   const cat = categoryOf(ev.kind);
 
+  // The round's reasoning is its own row, placed where the journal put it: before the calls it
+  // explains. It is not folded into a card, because one thought can dispatch several tools and
+  // an operator needs to see it above all of them.
+  if (ev.kind === "model.reasoning" && reasoning)
+    return <ReasoningRow ev={ev} laneKey={laneKey} text={reasoning} />;
+
   if (ev.kind === "tool.call" && call)
-    return <ToolCallCard ev={ev} call={call} laneKey={laneKey} compact={compact} reasoning={reasoning} />;
+    return <ToolCallCard ev={ev} call={call} laneKey={laneKey} compact={compact} />;
 
   const decision = str(p, "decision");
   const phase = str(p, "phase");
@@ -444,20 +444,96 @@ function commandOf(call: ToolOutcome): string {
   return raw;
 }
 
+
+/**
+ * Clipped renders the first `lines` lines of a block, with a control to reveal the rest.
+ *
+ * Truncation is by LINE, not by character: commands and outputs are multi-line, and cutting
+ * mid-argument or mid-JSON leaves something that reads as corrupt. A line count also gives an
+ * honest "还有 N 行" instead of an opaque character offset.
+ */
+function Clipped({
+  text,
+  lines,
+  label,
+  testid,
+  tone,
+}: {
+  text: string;
+  lines: number;
+  label?: string;
+  testid?: string;
+  tone?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const all = text.split("\n");
+  const clipped = all.length > lines;
+  const shown = open || !clipped ? text : all.slice(0, lines).join("\n");
+  const rest = all.length - lines;
+
+  return (
+    <div data-testid={testid}>
+      <pre
+        className="pre m-0"
+        style={{ maxHeight: open ? 420 : undefined, whiteSpace: "pre-wrap", color: tone }}
+      >
+        {shown}
+      </pre>
+      {clipped && (
+        <button
+          className="muted mt-0.5 text-[10.5px] underline-offset-2 hover:underline"
+          onClick={() => setOpen((v) => !v)}
+          data-testid={testid ? `${testid}-toggle` : undefined}
+        >
+          {open ? "收起" : `还有 ${rest} 行 · 展开全部`}
+        </button>
+      )}
+      {label && <div className="muted mt-0.5 text-[10px]">{label}</div>}
+    </div>
+  );
+}
+
+/**
+ * ReasoningRow is one round's chain of thought, standing on its own.
+ *
+ * It sits above the tool calls it produced rather than inside the first of them: a round can
+ * dispatch several calls, and burying the thought in one card meant the others looked like the
+ * agent acted without thinking. The row is collapsed to three lines so a long monologue does not
+ * push the calls off screen.
+ */
+function ReasoningRow({ ev, laneKey, text }: { ev: Event; laneKey: string; text: string }) {
+  return (
+    <li
+      className="px-2.5 py-1"
+      data-testid="reasoning-row"
+      data-kind="model.reasoning"
+      data-lane={laneKey}
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mono muted text-[10]" style={{ width: 34 }}>
+          #{ev.seq}
+        </span>
+        <span className="t-label">【推理】</span>
+        <span className="muted text-[10.5px]">{agentLabel(laneKey)}</span>
+      </div>
+      <div className="pl-9">
+        <Clipped text={text} lines={3} testid="reasoning-text" tone="var(--text-secondary)" />
+      </div>
+    </li>
+  );
+}
+
 /** ToolCallCard renders one real tool call, expandable, with five separate outcome facts. */
 function ToolCallCard({
   ev,
   call,
   laneKey,
   compact,
-  reasoning,
 }: {
   ev: Event;
   call: ToolOutcome;
   laneKey: string;
   compact?: boolean;
-  /** reasoning is the round's chain of thought, shown once on the FIRST call of that round. */
-  reasoning?: string;
 }) {
   const [open, setOpen] = useState(false);
   const verdictTone = !call.allowed ? "err" : call.failed ? "err" : call.succeeded ? "ok" : "warn";
@@ -494,9 +570,11 @@ function ToolCallCard({
           {/* 【命令】 — the arguments as the model sent them, not a paraphrase. */}
           <div>
             <div className="t-label mb-0.5">【命令】</div>
-            <pre className="pre m-0" style={{ maxHeight: 260, whiteSpace: "pre-wrap" }}>
-              {commandOf(call) || "（未记录参数）"}
-            </pre>
+            <Clipped
+              text={commandOf(call) || "（未记录参数）"}
+              lines={5}
+              testid="tool-command"
+            />
           </div>
 
           {/* 【输出】 — what the tool actually returned, verbatim. */}
@@ -504,27 +582,13 @@ function ToolCallCard({
             <div>
               <div className="t-label mb-0.5">
                 【输出{call.succeeded ? " ✓" : call.failed ? " ✗" : ""}】
-                {call.observationTruncated && <span className="muted">（已截断）</span>}
+                {call.observationTruncated && <span className="muted">（平台侧已截断）</span>}
               </div>
-              <pre className="pre m-0" style={{ maxHeight: 320, whiteSpace: "pre-wrap" }}>
-                {call.observation || "（空）"}
-              </pre>
-            </div>
-          )}
-
-          {/* 【推理】 — the round's chain of thought, shown ONCE per round. */}
-          {reasoning && (
-            <div>
-              <div className="t-label mb-0.5">
-                【推理】<span className="muted">· 含推理</span>
-              </div>
-              <pre
-                className="pre m-0"
-                style={{ maxHeight: 320, whiteSpace: "pre-wrap", color: "var(--text-secondary)" }}
-                data-testid="tool-reasoning"
-              >
-                {reasoning}
-              </pre>
+              <Clipped
+                text={call.observation || "（空）"}
+                lines={8}
+                testid="tool-observation"
+              />
             </div>
           )}
 

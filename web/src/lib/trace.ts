@@ -152,7 +152,11 @@ export function toolOutcomes(events: Event[]): ToolOutcome[] {
  */
 export function laneOfEvent(ev: Event): string {
   const p = asPayload(ev);
-  const agent = str(p, "agent");
+  // Producers disagree on the field name: tool.call rows carry `agent`, model.reasoning and
+  // model.turn rows carry `role`. Reading only `agent` put every reasoning row in the "run"
+  // lane, so selecting Planner filtered its own chain of thought out of the stream — the
+  // reasoning existed in the journal and the API returned it, but the lane filter dropped it.
+  const agent = str(p, "agent") || str(p, "role");
   const taskKey = str(p, "task_key") || str(p, "key");
   if (agent === "worker" && taskKey) return `worker:${taskKey}`;
   if (agent === "worker") return "worker:unassigned";

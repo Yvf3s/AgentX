@@ -349,7 +349,7 @@ func (r *runtimeRunner) execute(ctx context.Context, runID, goal string) {
 	}
 
 	// The cockpit's journal writer labels role turns the same way the CLI does.
-	var roleSink interface{ SetRole(string) } = writer
+	var roleSink interface{ SetRole(role, taskKey string) } = writer
 	exec := domain.WithRunIDExecutor(gw, runID)
 
 	asm, err := roles.New(roles.Options{

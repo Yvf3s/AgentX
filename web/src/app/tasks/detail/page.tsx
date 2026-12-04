@@ -40,7 +40,7 @@ import { WorkspaceSection } from "@/components/WorkspaceSection";
 import { ExecutionTimeline } from "@/components/ExecutionTimeline";
 import { PlannerView } from "@/components/PlannerView";
 import { MainAgentView } from "@/components/MainAgentView";
-import { RunContextPanel } from "@/components/RunContextPanel";
+
 import { fmtDuration } from "@/lib/format";
 import type { TraceCategory } from "@/lib/trace";
 
@@ -97,7 +97,6 @@ export default function WorkspacePage() {
 
   // Responsive drawers.
   const [leftOpen, setLeftOpen] = useState(false);
-  const [rightOpen, setRightOpen] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -404,15 +403,6 @@ export default function WorkspacePage() {
                 }
               />
             )}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setRightOpen((v) => !v)}
-              className="xl:hidden"
-              title="Run 上下文"
-            >
-              <Icon name="evidence" size={13} />
-            </Button>
           </div>
         </div>
         {notice && (
@@ -422,8 +412,11 @@ export default function WorkspacePage() {
         )}
       </header>
 
-      {/* ---------- Three columns ---------- */}
-      <div className="grid min-h-0 flex-1 gap-2 xl:grid-cols-[minmax(200px,230px)_minmax(0,1fr)_minmax(260px,300px)]">
+      {/* ---------- Two columns ----------
+          The run's context used to live in a third column. It now sits inside the workspace's
+          总览 section: a 300px rail was forcing every value to wrap, and the operator reads the
+          context and the overview at the same moments, not side by side. */}
+      <div className="grid min-h-0 flex-1 gap-2 xl:grid-cols-[minmax(200px,230px)_minmax(0,1fr)]">
         {/* Left: navigator (drawer below xl) */}
         <aside
           className={cx(
@@ -498,6 +491,9 @@ export default function WorkspacePage() {
                 findings={findings.data?.items ?? []}
                 evidence={evidence.data?.items ?? []}
                 events={events}
+                stats={stats}
+                statsWindow={statsWindow}
+                elapsedMs={elapsed}
               />
             </div>
           ) : selection.kind === "main" || selection.kind === "planner" ? (
@@ -565,31 +561,6 @@ export default function WorkspacePage() {
           )}
         </section>
 
-        {/* Right: run context (drawer below xl) */}
-        <aside
-          className={cx(
-            "min-h-0 overflow-y-auto p-0",
-            "max-xl:fixed max-xl:right-0 max-xl:top-[var(--header-h)] max-xl:z-30 max-xl:h-[calc(100%-var(--header-h))] max-xl:w-[300px] max-xl:bg-[var(--surface-1)] max-xl:p-2 max-xl:shadow-lg",
-            rightOpen ? "max-xl:block" : "max-xl:hidden",
-          )}
-          data-testid="right-panel"
-        >
-          <div className="mb-1 flex items-center gap-1 xl:hidden">
-            <span className="t-label">Run 上下文</span>
-            <button className="btn btn-ghost btn-icon ml-auto" onClick={() => setRightOpen(false)} aria-label="关闭">
-              ✕
-            </button>
-          </div>
-          <RunContextPanel
-            detail={d}
-            stats={stats}
-            statsWindow={statsWindow}
-            findings={findingsList}
-            evidenceCount={evidenceList.length}
-            elapsedMs={elapsed}
-            selection={selection}
-          />
-        </aside>
       </div>
 
       {terminal && (

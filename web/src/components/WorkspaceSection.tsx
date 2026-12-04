@@ -12,6 +12,7 @@ import { Badge, Panel } from "@/components/ui";
 import { ConfidenceBadge, Empty, InlineNote, SeverityBadge, StatusBadge } from "@/components/states";
 import { Icon } from "@/components/Icon";
 import { Proofs } from "./Proofs";
+import { RunContext, type RunStats, type StatsWindow } from "./RunContextPanel";
 import type { WorkspaceView } from "./WorkspaceNav";
 
 export function WorkspaceSection({
@@ -20,16 +21,31 @@ export function WorkspaceSection({
   findings,
   evidence,
   events,
+  stats,
+  statsWindow,
+  elapsedMs,
 }: {
   view: Extract<WorkspaceView, { kind: "section" }>;
   detail: RunDetail;
   findings: Finding[];
   evidence: Evidence[];
   events: Event[];
+  stats: RunStats;
+  statsWindow: StatsWindow;
+  elapsedMs?: number;
 }) {
   switch (view.section) {
     case "overview":
-      return <Overview detail={detail} findings={findings} evidence={evidence} />;
+      return (
+        <Overview
+          detail={detail}
+          findings={findings}
+          evidence={evidence}
+          stats={stats}
+          statsWindow={statsWindow}
+          elapsedMs={elapsedMs}
+        />
+      );
     case "proofs":
       return <Proofs runID={detail.run.id} />;
     case "findings":
@@ -47,54 +63,34 @@ export function WorkspaceSection({
   }
 }
 
-function Overview({ detail, findings, evidence }: { detail: RunDetail; findings: Finding[]; evidence: Evidence[] }) {
-  const r = detail.run;
+function Overview({
+  detail,
+  findings,
+  evidence,
+  stats,
+  statsWindow,
+  elapsedMs,
+}: {
+  detail: RunDetail;
+  findings: Finding[];
+  evidence: Evidence[];
+  stats: RunStats;
+  statsWindow: StatsWindow;
+  elapsedMs?: number;
+}) {
   return (
     <div className="space-y-2">
-      <Panel title="会话" flush>
-        <div className="panel-body">
-          <dl className="kv">
-            <dt>目标</dt>
-            <dd>{truncate(r.goal, 200)}</dd>
-            <dt>状态</dt>
-            <dd><StatusBadge status={r.status} /></dd>
-            <dt>规模</dt>
-            <dd className="mono">
-              {r.round_count} 轮 · {r.tool_call_count} 工具
-            </dd>
-            <dt>产出</dt>
-            <dd className="mono">{findings.length} 漏洞 · {evidence.length} 证据</dd>
-            <dt>预算</dt>
-            <dd className="mono">
-              {detail.budget?.unlimited
-                ? `不限 · 已用 $${(detail.budget?.spent_usd ?? 0).toFixed(4)}`
-                : `$${(detail.budget?.spent_usd ?? 0).toFixed(4)} / $${(detail.budget?.ceiling_usd ?? 0).toFixed(2)}`}
-            </dd>
-          </dl>
-        </div>
-      </Panel>
-      {detail.intent && (
-        <Panel title="确认的意图" flush>
-          <div className="panel-body space-y-1 text-[11px]">
-            {detail.intent.goals?.length ? (
-              <>
-                <div className="t-label">目标</div>
-                {detail.intent.goals.map((g, i) => (
-                  <div key={i} style={{ color: "var(--text-secondary)" }}>· {g}</div>
-                ))}
-              </>
-            ) : null}
-            {detail.intent.targets?.length ? (
-              <>
-                <div className="t-label mt-1.5">目标资产</div>
-                {detail.intent.targets.map((t, i) => (
-                  <div key={i} className="mono" style={{ color: "var(--text-secondary)" }}>{t}</div>
-                ))}
-              </>
-            ) : null}
-          </div>
-        </Panel>
-      )}
+      {/* The run's context used to be a third column beside the stream. It lives here now:
+          task, scope, budget, artifacts and stats are what an operator reads when asking
+          "what am I looking at", which is the same moment they open 总览. */}
+      <RunContext
+        detail={detail}
+        stats={stats}
+        statsWindow={statsWindow}
+        findings={findings}
+        evidenceCount={evidence.length}
+        elapsedMs={elapsedMs}
+      />
     </div>
   );
 }

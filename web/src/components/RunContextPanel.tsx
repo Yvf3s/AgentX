@@ -23,7 +23,6 @@ import { Badge, Panel, ProgressBar } from "./ui";
 import { InlineNote } from "./states";
 import { fmtDuration, fmtUSD, budgetCeiling, present } from "@/lib/format";
 import { SeverityBadge } from "./states";
-import type { Selection } from "./AgentNavigator";
 import { TASK_STATUS } from "@/lib/vocab";
 
 export type StatsWindow = "complete" | "truncated";
@@ -38,13 +37,20 @@ export type RunStats = {
   costUSD: number;
 };
 
-export function RunContextPanel({
+/**
+ * RunContext renders the run's context blocks.
+ *
+ * It used to be the right-hand panel; it is now the body of the workspace's 总览 section. The
+ * sections are unchanged — task, scope, budget, artifacts, stats — because each one answers a
+ * question the operator asks while reading a run, and moving them out of a 300px column only
+ * makes them wider, not different.
+ */
+export function RunContext({
   detail,
   stats,
   findings,
   evidenceCount,
   elapsedMs,
-  selection,
   statsWindow,
 }: {
   detail: RunDetail;
@@ -53,7 +59,6 @@ export function RunContextPanel({
   findings: Finding[];
   evidenceCount: number;
   elapsedMs?: number;
-  selection: Selection;
 }) {
   const [open, setOpen] = useState<Record<string, boolean>>({
     task: true,
@@ -73,7 +78,7 @@ export function RunContextPanel({
           <dt>任务</dt>
           <dd>{run.goal}</dd>
           <dt>阶段</dt>
-          <dd>{selectionPhaseLabel(selection)}</dd>
+          <dd>{TASK_STATUS[run.status]?.label ?? run.status}</dd>
           <dt>创建</dt>
           <dd className="mono">{new Date(run.created_at).toLocaleString("zh-CN")}</dd>
           <dt>执行时长</dt>
@@ -251,19 +256,6 @@ export function RunContextPanel({
       </Panel>
     </div>
   );
-}
-
-function selectionPhaseLabel(sel: Selection): string {
-  switch (sel.kind) {
-    case "main":
-      return "MainAgent 意图与交互";
-    case "planner":
-      return "规划器计划与调度";
-    case "worker":
-      return `Worker ${sel.taskKey}`;
-    case "trace":
-      return "执行轨迹（全部 Agent）";
-  }
 }
 
 function Section({

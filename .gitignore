@@ -49,3 +49,8 @@ internal/webui/dist/*
 !.env.prod.example
 /agent
 .planning/
+
+# pnpm regenerates this when it wants a build-script decision; the decision lives in
+# package.json (pnpm.onlyBuiltDependencies) and a workspace file without `packages` is a
+# hard error on pnpm 9, which is what CI runs.
+web/pnpm-workspace.yaml

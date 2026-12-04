@@ -562,7 +562,7 @@ func (l *lifecycle) assess(ctx context.Context, runID string, spec intentSpec, r
 	// after a worker reported back starts from zero.
 	pc := plannerCounter(runID)
 	pc.Reset()
-	out, err := l.runRoleWithBudgets(ctx, runID, agent.PartyPlanner, goal, "planner", -1, nil, pc)
+	out, err := l.runRoleWithBudgets(ctx, runID, agent.PartyPlanner, goal, "planner", "", -1, nil, pc)
 	res.Rounds += out.Rounds
 	res.ToolCalls += out.ToolCalls
 	if err != nil {

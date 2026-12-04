@@ -271,7 +271,7 @@ func runAgentWith(ctx context.Context, args []string, stdout, stderr io.Writer, 
 
 	// --- loop ---
 	var observer agent.Observer
-	var observerSink interface{ SetRole(string) }
+	var observerSink interface{ SetRole(role, taskKey string) }
 	if writer != nil {
 		observer = writer
 		// The journal writer is the only observer that can label a role, and it is
@@ -1184,9 +1184,15 @@ type journalWriter struct {
 	enabled  bool
 	runID    string
 
-	// role is the party currently being driven; see SetRole.
-	roleMu sync.Mutex
-	role   string
+	// role and taskKey describe the turn in flight; see SetRole.
+	//
+	// taskKey is the worker's plan task. It is empty for main and planner, and the journal
+	// records it so a worker's reasoning and model.turn rows can be placed in that worker's
+	// lane. Without it the frontend had to guess: a worker's chain of thought carried
+	// role=worker and nothing else, so selecting one worker filtered its own reasoning out.
+	roleMu  sync.Mutex
+	role    string
+	taskKey string
 }
 
 // AppendEvent writes one loop event through the atomic journal path: the
@@ -1233,9 +1239,11 @@ func (j *journalWriter) OnModelTurn(ctx context.Context, round int) {
 	//         row, so with three roles it saturates higher than the run's model-round
 	//         count. Labelling the role here makes that difference legible instead of
 	//         looking like a miscount.
+	role, taskKey := j.turn(ctx)
 	payload, _ := json.Marshal(map[string]any{
-		"round": round,
-		"role":  j.roleOf(),
+		"round":    round,
+		"role":     role,
+		"task_key": taskKey,
 	})
 	j.AppendEventCounted(ctx, engine.KindModelTurn, payload, engine.Counters{Rounds: 1})
 }
@@ -1259,9 +1267,11 @@ func (j *journalWriter) OnModelTurn(ctx context.Context, round int) {
 //
 // The text is DISPLAY DATA. It is never sent back to the provider and never read by policy.
 func (j *journalWriter) OnReasoning(ctx context.Context, round int, reasoning string, toolIDs []string) {
+	role, taskKey := j.turn(ctx)
 	payload, _ := json.Marshal(map[string]any{
 		"round":     round,
-		"role":      j.roleOf(),
+		"role":      role,
+		"task_key":  taskKey,
 		"reasoning": bound(reasoning, 8000),
 		"tool_ids":  toolIDs,
 	})
@@ -1277,19 +1287,38 @@ func (j *journalWriter) OnReasoning(ctx context.Context, round int, reasoning st
 // before each role turn (see lifecycle.runRole), so the label is exact for the turn
 // that is in flight rather than guessed from a round number.
 func (j *journalWriter) roleOf() string {
-	j.roleMu.Lock()
-	defer j.roleMu.Unlock()
-	if j.role == "" {
-		return "main"
-	}
-	return j.role
+	role, _ := j.turn(context.Background())
+	return role
 }
 
-// SetRole records which party is about to run. Safe to call from any goroutine.
-func (j *journalWriter) SetRole(role string) {
+// SetRole records which party is about to run, and — for a worker — which plan task it
+// claimed. Safe to call from any goroutine.
+func (j *journalWriter) SetRole(role, taskKey string) {
 	j.roleMu.Lock()
 	defer j.roleMu.Unlock()
 	j.role = role
+	j.taskKey = taskKey
+}
+
+// turn returns the role and task key of the turn in flight.
+//
+// The task key comes from the CONTEXT, not from the shared field, because workers run
+// concurrently and share one journalWriter. Measured on run-1f014cb7f7026459: two workers
+// started in the same instant, the second SetRole overwrote the first's key, and the first
+// worker's reasoning was journalled under the second worker's task — or, when the overwrite
+// landed between the two calls, not journalled with a usable key at all. Every tool.call row
+// was already correct because it reads the context (withActorFor/workerTask); reasoning and
+// model.turn were the two rows that still trusted the shared field.
+func (j *journalWriter) turn(ctx context.Context) (role, taskKey string) {
+	if k := workerTask(ctx); k != "" {
+		return string(agent.PartyWorker), k
+	}
+	j.roleMu.Lock()
+	defer j.roleMu.Unlock()
+	if j.role == "" {
+		return "main", j.taskKey
+	}
+	return j.role, j.taskKey
 }
 
 func (j *journalWriter) OnToolCall(context.Context, agent.ToolRecord) {

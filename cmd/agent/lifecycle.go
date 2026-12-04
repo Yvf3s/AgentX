@@ -250,7 +250,7 @@ type lifecycle struct {
 	budget *netbudget.Registry
 	// roleObserver is the shared run observer. It is told which party is running
 	// before each role turn so the journal labels every model.turn row with its role.
-	roleObserver interface{ SetRole(string) }
+	roleObserver interface{ SetRole(role, taskKey string) }
 	// workerCost prices one model reply for a worker's own cost allowance. nil means
 	// the provider has no pricing (fake), in which case only request counts are enforced
 	// at the worker level and the run pool still carries the cost.
@@ -478,27 +478,27 @@ func (p *allowanceProvider) Chat(ctx context.Context, req llm.Request) (llm.Repl
 // extra, when non-nil, is an additional observer composed alongside the journal observer
 // so a caller can watch this role instance's tool outcomes (used by the worker to judge
 // task success on what the tools actually did). It cannot alter dispatch or authorization.
-func (l *lifecycle) runRoleWithBudgets(ctx context.Context, runID string, party agent.Party, goal, contextRole string, toolBudget int, wrap func(llm.Provider) llm.Provider, extra agent.Observer) (agent.AgentOutput, error) {
+func (l *lifecycle) runRoleWithBudgets(ctx context.Context, runID string, party agent.Party, goal, contextRole, taskKey string, toolBudget int, wrap func(llm.Provider) llm.Provider, extra agent.Observer) (agent.AgentOutput, error) {
 	if l.roleObserver != nil {
-		l.roleObserver.SetRole(string(party))
+		l.roleObserver.SetRole(string(party), taskKey)
 	}
 	ctx = l.withActorFor(ctx, party)
 	return l.roles.RunWithBudgetsObserved(ctx, runID, party, goal, l.context(ctx, runID, contextRole), toolBudget, wrap, extra)
 }
 
 // runRoleWithToolBudget runs a party with this instance's tool-call cap.
-func (l *lifecycle) runRoleWithToolBudget(ctx context.Context, runID string, party agent.Party, goal, contextRole string, toolBudget int) (agent.AgentOutput, error) {
+func (l *lifecycle) runRoleWithToolBudget(ctx context.Context, runID string, party agent.Party, goal, contextRole, taskKey string, toolBudget int) (agent.AgentOutput, error) {
 	if l.roleObserver != nil {
-		l.roleObserver.SetRole(string(party))
+		l.roleObserver.SetRole(string(party), taskKey)
 	}
 	ctx = l.withActorFor(ctx, party)
 	return l.roles.RunWithToolBudget(ctx, runID, party, goal, l.context(ctx, runID, contextRole), toolBudget)
 }
 
 // runRole runs one party and labels the journal for the turn in flight.
-func (l *lifecycle) runRole(ctx context.Context, runID string, party agent.Party, goal, contextRole string) (agent.AgentOutput, error) {
+func (l *lifecycle) runRole(ctx context.Context, runID string, party agent.Party, goal, contextRole, taskKey string) (agent.AgentOutput, error) {
 	if l.roleObserver != nil {
-		l.roleObserver.SetRole(string(party))
+		l.roleObserver.SetRole(string(party), taskKey)
 	}
 	ctx = l.withActorFor(ctx, party)
 	return l.roles.Run(ctx, runID, party, goal, l.context(ctx, runID, contextRole))
@@ -896,7 +896,7 @@ func (l *lifecycle) Execute(ctx context.Context, runID, goal string) runResult {
 		"understood the goal to be, which target address is authorized, and anything still " +
 		"unclear. Keep it under 120 characters."
 
-	mainOut, err := l.runRole(ctx, runID, agent.PartyMainAgent, intentPrompt, "main")
+	mainOut, err := l.runRole(ctx, runID, agent.PartyMainAgent, intentPrompt, "main", "")
 	res.Rounds += mainOut.Rounds
 	res.ToolCalls += mainOut.ToolCalls
 	if err != nil {
@@ -983,7 +983,7 @@ func (l *lifecycle) Execute(ctx context.Context, runID, goal string) runResult {
 	pc := plannerCounter(runID)
 	pc.Reset()
 	defer releasePlannerCounter(runID)
-	firstOut, err := l.runRoleWithBudgets(ctx, runID, agent.PartyPlanner, firstGoal, "planner", -1, nil, pc)
+	firstOut, err := l.runRoleWithBudgets(ctx, runID, agent.PartyPlanner, firstGoal, "planner", "", -1, nil, pc)
 	res.Rounds += firstOut.Rounds
 	res.ToolCalls += firstOut.ToolCalls
 	if err != nil {
@@ -1009,7 +1009,7 @@ func (l *lifecycle) Execute(ctx context.Context, runID, goal string) runResult {
 	if derr != nil && strings.TrimSpace(firstOut.FinalText) == "" {
 		retryOut, retryErr := l.runRole(ctx, runID, agent.PartyPlanner,
 			firstGoal+"\n\n你的上一条回复是空的。现在必须只输出那个 JSON 决策对象"+
-				"（action/intents/prove/reason 之一），不要输出任何其它内容。", "planner")
+				"（action/intents/prove/reason 之一），不要输出任何其它内容。", "planner", "")
 		res.Rounds += retryOut.Rounds
 		res.ToolCalls += retryOut.ToolCalls
 		if retryErr == nil {
@@ -1396,7 +1396,7 @@ func (l *lifecycle) Execute(ctx context.Context, runID, goal string) runResult {
 	// --- 5. MainAgent closes the run with verified progress -------------------
 	closing := goal + "\n\nVerified progress (do not invent anything beyond this):\n" +
 		l.progressReport(res) + "\n" + finishReport(res, rounds)
-	closeOut, err := l.runRole(ctx, runID, agent.PartyMainAgent, closing, "main")
+	closeOut, err := l.runRole(ctx, runID, agent.PartyMainAgent, closing, "main", "")
 	res.Rounds += closeOut.Rounds
 	res.ToolCalls += closeOut.ToolCalls
 	// T9 completion rule: a run is COMPLETED only when every required goal is VERIFIED.
@@ -1919,7 +1919,7 @@ func (l *lifecycle) runWorker(ctx context.Context, runID string, planned planned
 	// T7-04-R2: pass 0 = NO tool-call cap to the worker loop. The tool-call limit is
 	// removed entirely; only the wall clock (and the worker's USD/duration allowance)
 	// bound the worker.
-	workerOut, err := l.runRoleWithBudgets(workerCtx, runID, agent.PartyWorker, goal, "worker", 0, wrap, collector)
+	workerOut, err := l.runRoleWithBudgets(workerCtx, runID, agent.PartyWorker, goal, "worker", planned.Key, 0, wrap, collector)
 	out.toolOutcomes = collector.outcomes()
 	out.probes, out.factsRecorded = collector.counts()
 

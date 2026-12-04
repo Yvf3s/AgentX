@@ -9,7 +9,7 @@
 //
 // The seven entries are the operator's loop within a session:
 //
-//   会话      the agents of this run — expandable to MainAgent / Planner / Worker
+//   会话      the agents of this run — MainAgent, Planner, then the Worker group
 //   总览      the run's state, budget and progress
 //   证据复核  each verified goal traced back to the observation that proved it
 //   发现      the findings this run produced
@@ -94,22 +94,27 @@ export function WorkspaceNav({
               onClick={() => onChange({ kind: "agent", selection: { kind: "planner" } })}
               testid="ws-agent-planner"
             />
-            <AgentRow
-              label="Worker（全部）"
-              active={activeAgent?.kind === "trace"}
-              onClick={() => onChange({ kind: "agent", selection: { kind: "trace" } })}
-              testid="ws-agent-trace"
-            />
-            {agents.map((a) => (
-              <AgentRow
-                key={a.key}
-                label={a.label}
-                status={a.status}
-                active={activeAgent?.kind === "worker" && activeAgent.taskKey === a.key}
-                onClick={() => onChange({ kind: "agent", selection: { kind: "worker", taskKey: a.key } })}
-                testid={`ws-agent-worker-${a.key}`}
-              />
-            ))}
+            {/* Workers are their own group. They used to sit flat beside MainAgent and Planner,
+                which read as three peers — but a worker is a child of a planner task, and a run
+                can have several. The group header also replaces the old "Worker（全部）" row,
+                which only existed to open a merged stream nobody asked for. */}
+            {agents.length > 0 && (
+              <div className="pt-1" data-testid="ws-worker-group">
+                <div className="t-label px-1 pb-0.5" style={{ fontSize: 10 }}>
+                  Worker（{agents.length}）
+                </div>
+                {agents.map((a) => (
+                  <AgentRow
+                    key={a.key}
+                    label={a.label}
+                    status={a.status}
+                    active={activeAgent?.kind === "worker" && activeAgent.taskKey === a.key}
+                    onClick={() => onChange({ kind: "agent", selection: { kind: "worker", taskKey: a.key } })}
+                    testid={`ws-agent-worker-${a.key}`}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
 
