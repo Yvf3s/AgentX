@@ -1,0 +1,407 @@
+{
+  "version": "phase1",
+  "generated": "2026-11-25T14:15:58Z",
+  "scenarios": [
+    {
+      "name": "cancellation-stops-further-calls",
+      "description": "Cancelling after the first tool stops the remaining calls in the same turn.",
+      "goal": "cancel mid turn",
+      "scope": [
+        "127.0.0.1"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "a",
+              "name": "echo",
+              "args": "{\"message\":\"1\"}"
+            },
+            {
+              "id": "b",
+              "name": "echo",
+              "args": "{\"message\":\"2\"}"
+            },
+            {
+              "id": "c",
+              "name": "echo",
+              "args": "{\"message\":\"3\"}"
+            }
+          ]
+        },
+        {
+          "content": "never reached"
+        }
+      ],
+      "cancel_after_tools": 1,
+      "expect": {
+        "reason": "cancelled",
+        "tool_calls": 1,
+        "executed": 1,
+        "refused": 0
+      }
+    },
+    {
+      "name": "empty-scope-default-deny",
+      "description": "With no authorized targets, a targeted tool is refused.",
+      "goal": "look up anything",
+      "scope": null,
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "asset_lookup",
+              "args": "{\"query\":\"127.0.0.1\"}"
+            }
+          ]
+        },
+        {
+          "content": "nothing authorized"
+        }
+      ],
+      "expect": {
+        "reason": "completed",
+        "tool_calls": 1,
+        "executed": 0,
+        "refused": 1
+      }
+    },
+    {
+      "name": "happy-path-tool-then-answer",
+      "description": "Model calls a permitted read tool, receives its result, then answers.",
+      "goal": "confirm the pipeline",
+      "scope": [
+        "127.0.0.1"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "echo",
+              "args": "{\"message\":\"ping\"}"
+            }
+          ]
+        },
+        {
+          "content": "pipeline confirmed"
+        }
+      ],
+      "expect": {
+        "reason": "completed",
+        "tool_calls": 1,
+        "executed": 1,
+        "refused": 0
+      }
+    },
+    {
+      "name": "in-scope-allowed",
+      "description": "The same tool against an authorized host executes exactly once.",
+      "goal": "look up an authorized host",
+      "scope": [
+        "demo.example.invalid"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "asset_lookup",
+              "args": "{\"query\":\"demo.example.invalid\"}"
+            }
+          ]
+        },
+        {
+          "content": "found"
+        }
+      ],
+      "expect": {
+        "reason": "completed",
+        "tool_calls": 1,
+        "executed": 1,
+        "refused": 0
+      }
+    },
+    {
+      "name": "invalid-reply-missing-call-id",
+      "description": "A tool call without an id cannot be correlated and is refused as a protocol error.",
+      "goal": "uncorrelatable reply",
+      "scope": [
+        "127.0.0.1"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "",
+              "name": "echo",
+              "args": "{\"message\":\"x\"}"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "reason": "invalid_response",
+        "tool_calls": 0,
+        "executed": 0,
+        "refused": 0
+      }
+    },
+    {
+      "name": "malformed-arguments-json",
+      "description": "Tool arguments that are not valid JSON are a protocol error, not a tool error.",
+      "goal": "malformed json",
+      "scope": [
+        "127.0.0.1"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "echo",
+              "args": "{\"message\":"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "reason": "invalid_response",
+        "tool_calls": 0,
+        "executed": 0,
+        "refused": 0
+      }
+    },
+    {
+      "name": "max-rounds-budget",
+      "description": "A model that never stops calling tools is cut by the round budget.",
+      "goal": "loop forever",
+      "scope": [
+        "127.0.0.1"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "a",
+              "name": "echo",
+              "args": "{\"message\":\"1\"}"
+            }
+          ]
+        },
+        {
+          "tool_calls": [
+            {
+              "id": "b",
+              "name": "echo",
+              "args": "{\"message\":\"2\"}"
+            }
+          ]
+        },
+        {
+          "tool_calls": [
+            {
+              "id": "c",
+              "name": "echo",
+              "args": "{\"message\":\"3\"}"
+            }
+          ]
+        },
+        {
+          "tool_calls": [
+            {
+              "id": "d",
+              "name": "echo",
+              "args": "{\"message\":\"4\"}"
+            }
+          ]
+        },
+        {
+          "tool_calls": [
+            {
+              "id": "e",
+              "name": "echo",
+              "args": "{\"message\":\"5\"}"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "reason": "max_rounds",
+        "tool_calls": 4,
+        "executed": 4,
+        "refused": 0
+      }
+    },
+    {
+      "name": "max-tool-calls-budget",
+      "description": "A single turn requesting more tools than the budget allows is truncated.",
+      "goal": "call many tools at once",
+      "scope": [
+        "127.0.0.1"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "a",
+              "name": "echo",
+              "args": "{\"message\":\"1\"}"
+            },
+            {
+              "id": "b",
+              "name": "echo",
+              "args": "{\"message\":\"2\"}"
+            },
+            {
+              "id": "c",
+              "name": "echo",
+              "args": "{\"message\":\"3\"}"
+            },
+            {
+              "id": "d",
+              "name": "echo",
+              "args": "{\"message\":\"4\"}"
+            },
+            {
+              "id": "e",
+              "name": "echo",
+              "args": "{\"message\":\"5\"}"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "reason": "max_tool_calls",
+        "tool_calls": 4,
+        "executed": 4,
+        "refused": 0
+      }
+    },
+    {
+      "name": "out-of-scope-refused",
+      "description": "A targeted tool against an unauthorized host is refused (OUT_OF_SCOPE).",
+      "goal": "look up a host outside scope",
+      "scope": [
+        "demo.example.invalid"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "asset_lookup",
+              "args": "{\"query\":\"evil.example.invalid\"}"
+            }
+          ]
+        },
+        {
+          "content": "out of scope"
+        }
+      ],
+      "expect": {
+        "reason": "completed",
+        "tool_calls": 1,
+        "executed": 0,
+        "refused": 1
+      }
+    },
+    {
+      "name": "permission-gate-not-exercised-by-fixture-tools",
+      "description": "Documents that Phase 1 simulated tools declare no RequiredPerms; the permission gate itself is covered by internal/policy tests, not by this scenario.",
+      "goal": "use a tool without permission",
+      "scope": [
+        "demo.example.invalid"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "asset_lookup",
+              "args": "{\"query\":\"demo.example.invalid\"}"
+            }
+          ]
+        },
+        {
+          "content": "denied"
+        }
+      ],
+      "expect": {
+        "reason": "completed",
+        "tool_calls": 1,
+        "executed": 1,
+        "refused": 0
+      }
+    },
+    {
+      "name": "schema-violation-refused",
+      "description": "Arguments that do not satisfy the descriptor schema never reach the handler.",
+      "goal": "pass bad arguments",
+      "scope": [
+        "127.0.0.1"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "echo",
+              "args": "{\"message\":123}"
+            }
+          ]
+        },
+        {
+          "content": "retried with valid arguments"
+        }
+      ],
+      "expect": {
+        "reason": "completed",
+        "tool_calls": 1,
+        "executed": 0,
+        "refused": 1
+      }
+    },
+    {
+      "name": "unknown-tool-refused",
+      "description": "A tool that is not registered is refused before any handler runs.",
+      "goal": "call a ghost tool",
+      "scope": [
+        "127.0.0.1"
+      ],
+      "permissions": null,
+      "steps": [
+        {
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "shell_exec",
+              "args": "{\"cmd\":\"id\"}"
+            }
+          ]
+        },
+        {
+          "content": "cannot do that"
+        }
+      ],
+      "expect": {
+        "reason": "completed",
+        "tool_calls": 1,
+        "executed": 0,
+        "refused": 1
+      }
+    }
+  ]
+}

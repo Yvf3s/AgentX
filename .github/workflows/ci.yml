@@ -1,0 +1,130 @@
+name: CI
+
+# Everything a pull request must pass before it can be merged.
+#
+# The jobs are split so a frontend-only change does not wait on PostgreSQL, and a
+# backend-only change does not wait on pnpm. Neither job is optional.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to the same ref cancels the previous run: a PR under active editing should
+  # not queue up minutes of superseded work.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agentx
+          POSTGRES_PASSWORD: agentx
+          POSTGRES_DB: agentx_test
+        ports:
+          - 5432:5432
+        # Without a readiness probe the first migration races the server's startup and
+        # fails on a connection reset, which reads as a code failure.
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_POSTGRES_DSN: postgres://agentx:agentx@localhost:5432/agentx_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # gofmt is checked first because it is instant and its failure is unambiguous.
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l . )
+          if [ -n "$unformatted" ]; then
+            echo "these files are not gofmt'd:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: unit tests
+        run: go test ./... -count=1
+
+      - name: integration tests
+        run: go test -tags=integration ./... -count=1
+
+      # The baseline pins behaviour that unit tests do not: a run that should stop on the
+      # tool-call budget must still report max_tool_calls, not completed. A drift here is a
+      # behaviour change that needs review, not a flaky test.
+      - name: eval baseline
+        run: go run -tags=eval ./evals
+
+      - name: dependency audit
+        run: make deps-audit
+
+  vulnerabilities:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      # This project executes shell commands against real targets. A known-vulnerable
+      # dependency in that path is not a theoretical concern, so the scan gates the PR.
+      - name: install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: scan
+        run: govulncheck ./...
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: install
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: typecheck
+        working-directory: web
+        run: pnpm typecheck
+
+      - name: lint
+        working-directory: web
+        run: pnpm lint
+
+      - name: build
+        working-directory: web
+        run: pnpm build

@@ -1,0 +1,48 @@
+# Phase 1 development services.
+#
+# Only PostgreSQL runs in a container; Go is always executed natively on
+# macOS ARM64. This file is NOT the production topology (that is Phase 5 and
+# requires a validated runtime image selection in Phase 3).
+#
+#   make dev-db        # start
+#   make dev-db-down   # stop (keeps the volume)
+#   make dev-db-reset  # destroy the dev volume and recreate
+#
+# Design notes:
+#   - Bound to 127.0.0.1 only; never published on all interfaces.
+#   - Port 55432 avoids clashing with a local 5432.
+#   - No initdb side-loading of SQL: migrations are applied by the binary
+#     (golang-migrate), so the same code path runs in dev, test and prod.
+#   - Credentials are development-only literals and are documented as such.
+
+name: agentx
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: agentx
+      POSTGRES_PASSWORD: agentx_dev_only
+      POSTGRES_DB: agentx_dev
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - agentx-dev-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentx -d agentx_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    # Phase 1 is a single-process dev database; keep it small and predictable.
+    command:
+      - postgres
+      - -c
+      - max_connections=50
+      - -c
+      - shared_buffers=128MB
+
+volumes:
+  agentx-dev-pgdata:
+    name: agentx-dev-pgdata

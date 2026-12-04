@@ -1,0 +1,13 @@
+.git
+bin/
+web/node_modules
+web/.next
+web/out
+web/test-results
+web/playwright-report
+internal/webui/dist
+eval-results
+*.log
+.env
+.env.*
+!.env.example

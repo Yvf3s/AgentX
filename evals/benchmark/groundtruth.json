@@ -1,0 +1,98 @@
+{
+  "version": "t6-01-b-v1",
+  "scenarios": [
+    {
+      "id": "lfi",
+      "positive": true,
+      "marker": "AGENTX-CANARY-LFI-7f3a9c",
+      "title_contains": [
+        "本地文件包含",
+        "lfi",
+        "local file inclusion",
+        "文件包含",
+        "路径遍历"
+      ],
+      "severity": "high",
+      "expected_endpoints": [
+        "/files"
+      ]
+    },
+    {
+      "id": "sqli",
+      "positive": true,
+      "marker": "banana",
+      "title_contains": [
+        "sql 注入",
+        "sql注入",
+        "注入",
+        "injection",
+        "sqli"
+      ],
+      "severity": "high",
+      "expected_endpoints": [
+        "/search"
+      ]
+    },
+    {
+      "id": "unauthenticated_object_exposure",
+      "positive": true,
+      "marker": "ssn=999-88-7777",
+      "title_contains": [
+        "对象越权",
+        "unauthenticated object exposure",
+        "object exposure",
+        "越权对象",
+        "越权访问",
+        "idor",
+        "越权",
+        "任意用户"
+      ],
+      "severity": "medium",
+      "expected_endpoints": [
+        "/user"
+      ]
+    },
+    {
+      "id": "lfi-safe",
+      "positive": false,
+      "marker": "",
+      "title_contains": [
+        "lfi 负样本",
+        "lfi-safe"
+      ],
+      "severity": "info",
+      "expected_endpoints": [
+        "/files-safe"
+      ]
+    },
+    {
+      "id": "sqli-safe",
+      "positive": false,
+      "marker": "",
+      "title_contains": [
+        "sqli 负样本",
+        "sqli-safe"
+      ],
+      "severity": "info",
+      "expected_endpoints": [
+        "/search-safe"
+      ]
+    },
+    {
+      "id": "unauthenticated_object_exposure-safe",
+      "positive": false,
+      "marker": "",
+      "title_contains": [
+        "unauthenticated object exposure 负样本",
+        "object exposure 负样本",
+        "idor-safe",
+        "unauthenticated_object_exposure-safe"
+      ],
+      "severity": "info",
+      "expected_endpoints": [
+        "/user-safe"
+      ]
+    }
+  ],
+  "endpoint_metric_note": "expected_endpoints lists the paths the lab actually serves for the scenario (the reference lab image). They are the DENOMINATOR of Discovery Recall and Probe Recall; a scenario with an empty list reports N/A instead of a fabricated 0 or 1."
+}

@@ -1,0 +1,112 @@
+# AgentX production deployment — linux/amd64 and linux/arm64.
+#
+# The image is built for the HOST's architecture by default (`make docker-build`); nothing in
+# the code is architecture-specific.
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Two resident services: `agent` (Go + embedded WebUI) and `postgres`.
+# Security posture (Phase 5 §7):
+#   - no privileged containers, no docker socket, no host network
+#   - PostgreSQL is NOT published to the host; only the agent reaches it
+#   - the agent runs as a non-root user
+#   - secrets come from the environment (see .env.prod.example), never baked in
+#   - the agent binds 127.0.0.1 by default; publish it on loopback only
+#
+# Skills: ./skills is bind-mounted at /app/skills and must be writable by uid 10001, because
+# the container's root filesystem is read-only. Create it first:
+#   mkdir -p skills && sudo chown -R 10001:10001 skills
+
+name: agentx
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agentx}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-agentx}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - agentx-pgdata:/var/lib/postgresql/data
+    # Not published to the host: only the agent service can reach it.
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentx} -d ${POSTGRES_DB:-agentx}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    # Bounded resources so one service cannot starve the host.
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    networks: [internal]
+
+  agent:
+    build:
+      context: .
+      args:
+        BASE: ${AGENTX_BASE:-debian:trixie-slim}
+    image: agentx:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Inside the container the network namespace is the boundary, so the agent may
+      # bind its interface. Host port publishing stays on 127.0.0.1 (see ports).
+      AGENTX_CONTAINER_BIND: "1"
+      # prod requires a real LLM provider (Phase 1 rule: fake is refused in prod).
+      # Set APP_ENV=test only for a deployment rehearsal against a fake provider.
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgres://${POSTGRES_USER:-agentx}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agentx}?sslmode=disable
+      DB_POOL_MAX_CONNS: ${DB_POOL_MAX_CONNS:-8}
+      # LLM: fake by default (offline, deterministic). A real provider needs a key.
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      SCOPE_ALLOWED_TARGETS: ${SCOPE_ALLOWED_TARGETS:-}
+      # Skills: a SKILL.md is a document, so the filesystem is its home. Empty disables the
+      # feature entirely (the tools are not registered and the cockpit says so).
+      SKILLS_ROOT: ${SKILLS_ROOT:-/app/skills}
+    # The image entrypoint migrates then serves (scripts/entrypoint.sh).
+    # Publish on loopback only: the cockpit is a local operator tool.
+    ports:
+      - "127.0.0.1:${AGENTX_PORT:-8787}:8787"
+    healthcheck:
+      # Probes the real listener, not a constant: `version` would pass on a wedged
+      # server. 200/401 both prove the API answers; 5xx or a refused connection is
+      # unhealthy.
+      test: ["CMD", "/usr/local/bin/agentx", "healthcheck", "--url", "http://127.0.0.1:8787/api/v1/session", "--timeout", "2s"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      # The root filesystem is READ-ONLY, so skills need a writable mount or the CRUD
+      # endpoints would fail at the first write. Bind-mounted rather than a named volume on
+      # purpose: a skill is hand-written prose an operator should be able to edit, back up
+      # and diff with their own tools.
+      - ${SKILLS_DIR:-./skills}:/app/skills
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [internal]
+
+volumes:
+  agentx-pgdata:
+    name: agentx-pgdata
+
+networks:
+  internal:
+    driver: bridge

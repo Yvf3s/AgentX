@@ -1,0 +1,2 @@
+Phase 1 fixture file.
+Read-only content for the read_fixture tool.

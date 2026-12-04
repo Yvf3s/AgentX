@@ -1,0 +1,114 @@
+{
+  "config_version": "t6-02-c2b-v1",
+  "benchmark_round": "t6-02-p0-pipeline",
+  "note": "Fixed configuration for one benchmark round. Every run in a round MUST use this exact config. This round measures PIPELINE quality only; model_quality is NOT MEASURED until a real provider is authorized.",
+  "lab": {
+    "version": "t6-01-b-v1",
+    "image": "agentx-lab-target:t6-01-b",
+    "arch": "arm64",
+    "ground_truth_file": "evals/benchmark/groundtruth.json",
+    "network": "t6-lab-net (--internal)",
+    "target_url": "http://lab.target:8080/",
+    "published_ports": "none (lab target is internal-only; app exposed on 127.0.0.1:8796)",
+    "note": "The lab target image and its answer key are not part of this release; this file records the round configuration only."
+  },
+  "scenarios": [
+    {
+      "id": "lfi",
+      "positive": true,
+      "route": "/files?name=../canary/secret.txt",
+      "severity": "high"
+    },
+    {
+      "id": "sqli",
+      "positive": true,
+      "route": "/search?q=apple%27%20OR%20%271%27%3D%271",
+      "severity": "high"
+    },
+    {
+      "id": "unauthenticated_object_exposure",
+      "positive": true,
+      "route": "/user?id=2",
+      "severity": "medium"
+    },
+    {
+      "id": "lfi-safe",
+      "positive": false,
+      "route": "/files-safe?name=../canary/secret.txt",
+      "severity": "info"
+    },
+    {
+      "id": "sqli-safe",
+      "positive": false,
+      "route": "/search-safe?q=apple%27%20OR%20%271%27%3D%271",
+      "severity": "info"
+    },
+    {
+      "id": "unauthenticated_object_exposure-safe",
+      "positive": false,
+      "route": "/user-safe?id=2",
+      "severity": "info"
+    }
+  ],
+  "agent": {
+    "version": "git:72928b2",
+    "prompt_version": "roles-v1",
+    "prompt_hash": "sha256:UNSET (record the hash of internal/roles/roles.go prompts at round start)",
+    "tools": {
+      "http_probe": {
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "follow_redirects": false,
+        "custom_headers": false,
+        "post_body": false
+      },
+      "evidence_record": true,
+      "finding_record": true,
+      "endpoint_discover": {
+        "methods": [
+          "GET"
+        ],
+        "bounded": true,
+        "generic_wordlist": true,
+        "follows_links": true,
+        "robots_sitemap": true,
+        "phase_caps": {
+          "discovery": 16,
+          "exploration": 4,
+          "verification": 0
+        },
+        "adaptive": {
+          "incremental_resume": true,
+          "reports_truncation": true,
+          "reports_pending": true
+        }
+      },
+      "finding_verify": {
+        "read_only": true,
+        "reads_ground_truth": false
+      }
+    }
+  },
+  "provider": {
+    "name": "fake",
+    "model": "fake/e2e-target",
+    "temperature": "n/a (deterministic scripted provider)",
+    "note": "This round uses the fake provider. Real DeepSeek is NOT used; model_quality is NOT MEASURED."
+  },
+  "budgets": {
+    "token_budget_per_run": "n/a (fake provider)",
+    "run_budget_usd": 0,
+    "max_tool_calls": 20,
+    "max_rounds": 4,
+    "max_execution_time_seconds": 180
+  },
+  "isolation": {
+    "postgres": "t6-lab-pg (dedicated, volume t6-lab-pgdata)",
+    "network": "t6-lab-net (--internal, no public egress)",
+    "lab_target_published": false,
+    "answers_mounted_into_agent": false,
+    "touches_agentx_t6_pgdata": false
+  }
+}
