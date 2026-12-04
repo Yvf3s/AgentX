@@ -146,9 +146,22 @@ func originMatchesHost(origin, host string) bool {
 func timeout(d time.Duration) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isLongRunning(r.URL.Path) {
+				// Still bounded, just by the handler: give it the maximum a server row can
+				// declare, plus a small margin for the spawn.
+				ctx, cancel := context.WithTimeout(r.Context(), 310*time.Second)
+				defer cancel()
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
 			ctx, cancel := context.WithTimeout(r.Context(), d)
 			defer cancel()
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// isLongRunning reports whether the path may exceed the global deadline.
+func isLongRunning(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/mcp_servers/") && strings.HasSuffix(path, "/probe")
 }

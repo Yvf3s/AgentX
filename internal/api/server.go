@@ -200,6 +200,15 @@ func (s *Server) routes() {
 	m.HandleFunc("PATCH /api/v1/skills/{name}", s.requireSession(s.handleUpdateSkill))
 	m.HandleFunc("DELETE /api/v1/skills/{name}", s.requireSession(s.handleDeleteSkill))
 
+	// MCP servers: the operator's decision about which external tool servers exist, whether
+	// they are enabled, and which agents may reach them. Managing a row never spawns a
+	// process; only probe does, with a deadline.
+	m.HandleFunc("GET /api/v1/mcp_servers", s.requireSession(s.handleListMCPServers))
+	m.HandleFunc("POST /api/v1/mcp_servers", s.requireSession(s.handleCreateMCPServer))
+	m.HandleFunc("PATCH /api/v1/mcp_servers/{id}", s.requireSession(s.handleUpdateMCPServer))
+	m.HandleFunc("DELETE /api/v1/mcp_servers/{id}", s.requireSession(s.handleDeleteMCPServer))
+	m.HandleFunc("POST /api/v1/mcp_servers/{id}/probe", s.requireSession(s.handleProbeMCPServer))
+
 	// Configuration: what the platform enforces, and the limits an operator may change.
 	m.HandleFunc("GET /api/v1/config", s.requireSession(s.handleGetConfig))
 	m.HandleFunc("PATCH /api/v1/config", s.requireSession(s.handleSetConfig))

@@ -128,6 +128,28 @@ agentx version
 技能位于 `skills/` 目录，每项技能包含一个 `SKILL.md` 及相关附件。  
 支持在界面中新增、修改、删除，也支持以 zip 包导入。
 
+## MCP
+
+平台可以接入外部 MCP 服务器，把它们的工具交给 Agent 使用。界面在「MCP」页。
+
+接入时填写启动命令与参数，然后分配 Agent——只有被分配的 Agent 能调用该服务器的工具。
+空分配表示没人能用，不是所有人。保存后点「探测」可以验证命令是否真的能跑起来，
+不必等到运行失败才发现命令写错。
+
+工具列表不落库。服务器升级后它的工具会变，缓存下来就是过期契约，所以每次连接时重新发现。
+
+**镜像需要 Node 与浏览器。** Playwright MCP 是 `npx @playwright/mcp`，
+而浏览器不预装则首次调用会现场下载 Chromium，耗时数分钟并让握手超时。
+含这些依赖的构建：
+
+```bash
+docker build --build-arg MIRROR=http://mirrors.tuna.tsinghua.edu.cn/debian \
+             --build-arg WITH_TOOLS=1 -t agentx:mcp-full .
+```
+
+`MIRROR` 是 Debian trixie 源的问题，`WITH_TOOLS` 缺了会没有 iptables，
+entrypoint 的出网白名单会拒绝启动。两个参数都不可省。
+
 ## 授权范围
 
 **本工具用于攻击性安全测试，仅适用于自有系统或已获得明确授权的目标。**

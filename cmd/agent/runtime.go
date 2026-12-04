@@ -253,6 +253,11 @@ func (r *runtimeRunner) execute(ctx context.Context, runID, goal string) {
 		}
 	}
 	appr := approval.NewRepository(r.store)
+	// The deny list is built BEFORE the guard because the guard copies it at construction.
+	// MCP tools need entries here, so the registry (which discovers them) is built first.
+	//
+	// This ordering matters: a tool an agent may not use has to be refused by the Guard even
+	// when a call is constructed directly, and the Guard is the only place that check lives.
 	guard, err := policy.NewGuard(policy.GuardOptions{
 		Scope:            sc,
 		Permissions:      []string{"evidence.write"},
@@ -268,6 +273,34 @@ func (r *runtimeRunner) execute(ctx context.Context, runID, goal string) {
 	reg, code := buildRegistry(resolveFixtureDir(), r.store, sc, cfg, guard, r.stderr)
 	if code != exitOK {
 		return
+	}
+
+	// MCP: connect the servers this run may use and register their tools.
+	//
+	// A tool the operator did not assign to an agent must be refused even when a call is
+	// constructed directly, and the Guard is the only place that check lives. So the tools
+	// are registered here and the Guard is then REPLACED with one that carries the extra
+	// denials. Replacing is safe: the gateway and the loop read the guard from this variable
+	// after it is set, and nothing has dispatched a call yet.
+	mcpDeny := map[string][]string{}
+	mcpRT := registerMCPTools(context.Background(), reg, r.store, mcpDeny, r.stderr)
+	defer mcpRT.Close()
+	if len(mcpDeny) > 0 {
+		merged := plannerDeniedTools()
+		for agent, ids := range mcpDeny {
+			merged[agent] = append(merged[agent], ids...)
+		}
+		if g2, gerr := policy.NewGuard(policy.GuardOptions{
+			Scope:            sc,
+			Permissions:      []string{"evidence.write"},
+			TargetKeys:       shippedTargetKeys(),
+			Approvals:        appr,
+			DenyToolsByAgent: merged,
+		}); gerr == nil {
+			guard = g2
+		} else {
+			fmt.Fprintf(r.stderr, "run %s: guard with mcp denials: %v\n", runID, gerr)
+		}
 	}
 	// Built before the gateway: the gateway's audit hook writes through it.
 	writer := newJournalWriter(r.store, runID, r.stderr)

@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **MCP 服务器接入。** 平台可以连接外部 MCP 服务器，把它们的工具交给 Agent 使用。
+  界面在「MCP」页：接入、删除、启用禁用、按 Agent 分配、探测。
+  工具列表不落库——服务器升级后工具会变，缓存下来就是过期契约。
+  管理行不启动进程，连接只发生在运行内部。
+- `mcp_servers` 表（迁移 0029）与 `GET/POST/PATCH/DELETE /api/v1/mcp_servers`、
+  `POST /api/v1/mcp_servers/{id}/probe`。
+- `internal/mcp/stdio.go`：stdio 传输，`exec.Command` 启动子进程，无 shell。
+- 镜像加入 Node 运行时与预装 Chromium，Playwright MCP 可直接使用。
+
+### Fixed
+
+- MCP 握手的 `notifications/initialized` 按规范无响应，原实现等待响应导致必然超时。
+- `cmd.StdoutPipe()` 与 `Wait()` 竞争：`Wait` 关闭它创建的管道，客户端读不到答案。
+- `PATCH /mcp_servers/{id}` 清空未提供的字段：只改超时会丢掉 args 与 agents。
+- MCP 服务器名冲突返回 500 而非 409：改用 SQLSTATE 23505 判断。
+- probe 的 Duration 重复乘 `time.Second`，90 秒溢出成 1956 年的 deadline。
+- 服务器在响应间插入的 notification 被当成错误响应。
+- schema 校验器拒绝标准 JSON Schema 关键字（`default` / `anyOf` / `propertyNames`），
+  使三个真实 MCP 工具无法注册。
+
 ### Fixed
 
 - **证明边从未成功写入。** `prove_goal` 把 `exploration_edges` 的目标指向 `goals.id`、

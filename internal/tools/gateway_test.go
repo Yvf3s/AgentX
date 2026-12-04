@@ -93,7 +93,11 @@ func TestRegistryRegisterValidation(t *testing.T) {
 			d.InputSchema = json.RawMessage(`{"type":"object","additionalProperties":true,"properties":{}}`)
 		}, tools.ErrSchemaInvalid},
 		{"unsupported keyword", func(d *tools.ToolDescriptor, _ *tools.ToolHandler) {
-			d.InputSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"a":{"type":"string","format":"uri"}}}`)
+			// A keyword that does not exist in JSON Schema. Annotation keywords such as
+			// "format" and "default" are accepted on purpose: an MCP server publishes a
+			// standard schema and uses them, and refusing one made a real tool
+			// unregisterable.
+			d.InputSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"a":{"type":"string","x-not-a-keyword":1}}}`)
 		}, tools.ErrSchemaInvalid},
 		{"unknown property type", func(d *tools.ToolDescriptor, _ *tools.ToolHandler) {
 			d.InputSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"a":{"type":"array"}}}`)

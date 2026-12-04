@@ -13,6 +13,9 @@
 - **结论必须来自数据**。一个目标只有在数据库中存在对应观测记录时才算达成，
   模型的自述不构成证据。
 - **所有外部 I/O 必须有超时和取消**。
+- **任意进程执行只能出现在批准的位置**。`make deps-audit` 强制 `os/exec` 限于
+  `internal/tools/sdk/bash_web.go`、`internal/tools/shell/shell.go`、`internal/mcp/stdio.go`。
+  新增一处需要在 PR 里说明理由。
 - **所有并发、预算与队列必须有界**。
 
 以下改动需要先开 issue 讨论，不要直接提 PR：

@@ -58,6 +58,19 @@ RUN corepack enable && pnpm config set ignore-scripts true \
 COPY web/ ./
 RUN pnpm build
 
+# ---------- node runtime (for MCP servers) ----------
+# Playwright MCP is `npx @playwright/mcp`, so a server that speaks MCP over stdio needs a
+# Node runtime in the FINAL image — the web-builder stage's Node is discarded with it.
+#
+# Copying the binary out of the same pinned node image rather than apt-installing nodejs:
+# the distro package is a different major version with a different npm, and an MCP server
+# resolving its own dependencies against that npm is a class of failure nobody would think
+# to look for.
+#
+# Cost: about 110 MB. It is only reached when an operator attaches an MCP server; the agent
+# itself does not need Node.
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS node-runtime
+
 # ---------- backend ----------
 FROM golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS go-builder
 ARG TARGETARCH
@@ -97,7 +110,31 @@ RUN if [ -n "$MIRROR" ]; then \
             iptables iproute2 \
         && rm -rf /var/lib/apt/lists/*; \
     fi \
-    && groupadd -g 10001 agentx && useradd -u 10001 -g 10001 -s /usr/sbin/nologin -M agentx
+    && groupadd -g 10001 agentx \
+    && useradd -u 10001 -g 10001 -s /usr/sbin/nologin -m -d /home/agentx agentx \
+    && mkdir -p /home/agentx/.npm /home/agentx/.cache \
+    && chown -R 10001:10001 /home/agentx
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version && npx --version
+
+# Pre-install the browser Playwright MCP drives.
+#
+# Without this the first `browser_navigate` downloads Chromium at run time, which takes
+# minutes and fails the MCP handshake with "initialize: context deadline exceeded" — a
+# message that points at the protocol rather than at a missing browser. Installing it here
+# makes the image self-contained and the first call fast.
+#
+# The cache lives under the agent user's HOME because the entrypoint drops privileges to
+# uid 10001 before exec'ing; a root-owned cache is unreadable to it.
+ENV PLAYWRIGHT_BROWSERS_PATH=/home/agentx/.cache/ms-playwright
+RUN npm install -g @playwright/mcp@0.0.86 \
+    && npx --yes playwright@latest install --with-deps chromium \
+    && chown -R 10001:10001 /home/agentx/.cache \
+    && rm -rf /root/.npm /var/lib/apt/lists/*
+
 COPY --from=go-builder /out/agentx /usr/local/bin/agentx
 COPY --from=go-builder /src/tests/fixtures /app/fixtures
 COPY --chmod=0755 scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -106,6 +143,11 @@ COPY --chmod=0755 scripts/egress-guard.sh /usr/local/bin/egress-guard.sh
 # needs it) and then drops to uid 10001 with setpriv before exec'ing the agent. The final
 # process is still unprivileged; only the rule setup runs as root, for milliseconds.
 WORKDIR /app
+# An MCP server launched with `npx` writes to $HOME/.npm. Without HOME the child inherits
+# /root from the entrypoint's root phase, which uid 10001 cannot write to, and every npx
+# startup fails or hangs on a cache lock — the failure surfaces as "initialize: context
+# deadline exceeded", which points at the protocol rather than at permissions.
 ENV APP_ENV=prod
+ENV HOME=/home/agentx
 EXPOSE 8787
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

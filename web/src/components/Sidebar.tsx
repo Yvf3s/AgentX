@@ -29,6 +29,7 @@ const SECTIONS: Array<{ title?: string; entries: NavEntry[] }> = [
     title: "治理",
     entries: [
       { href: "/skills/", label: "技能", icon: "brain" },
+      { href: "/mcp/", label: "MCP", icon: "shield" },
       { href: "/settings/", label: "设置", icon: "settings" },
     ],
   },

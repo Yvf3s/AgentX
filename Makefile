@@ -89,8 +89,8 @@ test-race: ## 并发相关包的 Race 测试
 	$(GO) test -race -count=1 ./internal/agent/... ./internal/tools/... ./internal/policy/...
 
 .PHONY: test-integration
-test-integration: ## 真实 PostgreSQL 集成测试（需要 make dev-db）
-	TEST_POSTGRES_DSN="$(TEST_POSTGRES_DSN)" $(GO) test -tags=integration -count=1 ./...
+test-integration: ## PostgreSQL 集成测试（需要可用的测试库；两个包共享 schema 锁，可并行）
+	TEST_POSTGRES_DSN="$(TEST_POSTGRES_DSN)" $(GO) test -tags=integration -count=1 ./tests/integration/... ./cmd/agent/...
 
 .PHONY: eval
 eval: ## 运行 Phase 1 基线 eval（离线、确定性）
@@ -107,13 +107,17 @@ deps-audit: ## 校验依赖闭包：pgx 版本钉住、无 moby/docker 被链接
 		echo "ERROR: pgx drifted from the pinned v5.13.0" >&2; exit 1; fi
 	@if $(GO) list -deps ./... | grep -Eq 'moby|go-connections|go-winio|otel'; then \
 		echo "ERROR: container/otel packages are linked into the binary" >&2; exit 1; fi
-	@# T7-01: os/exec is permitted ONLY in the two controlled tool packages that
-	@# implement the Bash tool and the interactive shell (approved by the project
-	@# owner). Every other package must stay free of arbitrary execution.
+	@# os/exec is permitted ONLY in the controlled places that implement a deliberate
+	@# capability (approved by the project owner). Every other package must stay free of
+	@# arbitrary execution.
+	@#
+	@#   sdk/bash_web.go     the Bash tool
+	@#   shell/shell.go      the interactive shell
+	@#   mcp/stdio.go        spawning an MCP server (operator-configured, no shell involved)
 	@if grep -rnE '^\s*[^/]*"os/exec"' --include="*.go" . \
-		| grep -vE 'internal/tools/sdk/bash_web\.go|internal/tools/shell/shell\.go' >/dev/null 2>&1; then \
-		echo "ERROR: os/exec imported outside the approved tool packages" >&2; exit 1; fi
-	@echo "deps-audit: ok (os/exec confined to sdk/bash_web.go + shell/shell.go)"
+		| grep -vE 'internal/tools/sdk/bash_web\.go|internal/tools/shell/shell\.go|internal/mcp/stdio\.go' >/dev/null 2>&1; then \
+		echo "ERROR: os/exec imported outside the approved packages" >&2; exit 1; fi
+	@echo "deps-audit: ok (os/exec confined to bash_web.go + shell.go + mcp/stdio.go)"
 
 .PHONY: check
 check: fmt vet build test eval deps-audit ## 本地快速门禁：格式、静态检查、编译、单测、eval、依赖审计
@@ -160,3 +164,10 @@ web-build: ## 构建静态前端并复制到 Go embed 目录
 	@# Keep .gitkeep: //go:embed needs the directory to exist in a clean checkout.
 	find internal/webui/dist -mindepth 1 ! -name .gitkeep -exec rm -rf {} +
 	cp -r web/out/. internal/webui/dist/
+
+.PHONY: e2e
+e2e: ## Playwright E2E（需要先 make web-build 并启动 serve）
+	cd web && pnpm exec playwright test
+
+.PHONY: check-full
+check-full: check test-race test-integration ## 完整门禁（含 Race 与集成）

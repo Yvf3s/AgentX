@@ -313,6 +313,34 @@ export type Proof = {
 
 export type Proofs = { items: Proof[]; summary: Record<string, number> };
 
+
+/** MCPServer is one configured external tool server. */
+export type MCPServer = {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  /** Only the KEYS are returned: a server's environment may carry a token. */
+  env_keys: string[];
+  enabled: boolean;
+  /** Agents allowed to call this server's tools. Empty means nobody. */
+  agents: string[];
+  connect_timeout_seconds: number;
+  created_at: string;
+  updated_at: string;
+};
+
+/** MCPTool is one tool a server advertises at connect time. */
+export type MCPTool = {
+  name: string;
+  description: string;
+  input_schema?: unknown;
+  tool_id: string;
+};
+
+/** MCPProbe is the result of one connect-and-list. */
+export type MCPProbe = { ok: boolean; tools: MCPTool[]; error?: string };
+
 /** Skill is one skill's metadata plus its drift state. */
 export type Skill = {
   name: string;
@@ -562,6 +590,33 @@ export const api = {
   /** Each goal traced back to the observation that proved it (P0 proof review). */
   proofs: (runID: string, opts?: RequestOptions) =>
     req<Proofs>("GET", `/api/v1/runs/${runID}/proofs`, undefined, opts),
+
+  // --- MCP servers --------------------------------------------------------
+  mcpServers: (opts?: RequestOptions) =>
+    req<{ items: MCPServer[] }>("GET", "/api/v1/mcp_servers", undefined, opts),
+  mcpCreate: (body: {
+    name: string;
+    command: string;
+    args?: string[];
+    env?: Record<string, string>;
+    enabled?: boolean;
+    agents?: string[];
+    connect_timeout_seconds?: number;
+  }) => req<MCPServer>("POST", "/api/v1/mcp_servers", body),
+  mcpUpdate: (
+    id: string,
+    body: {
+      name?: string;
+      command?: string;
+      args?: string[];
+      env?: Record<string, string>;
+      enabled?: boolean;
+      agents?: string[];
+    },
+  ) => req<MCPServer>("PATCH", `/api/v1/mcp_servers/${encodeURIComponent(id)}`, body),
+  mcpDelete: (id: string) => req<void>("DELETE", `/api/v1/mcp_servers/${encodeURIComponent(id)}`),
+  mcpProbe: (id: string, opts?: RequestOptions) =>
+    req<MCPProbe>("POST", `/api/v1/mcp_servers/${encodeURIComponent(id)}/probe`, undefined, opts),
 
   // --- skills -------------------------------------------------------------
   skills: (opts?: RequestOptions) =>

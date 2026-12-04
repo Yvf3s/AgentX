@@ -165,6 +165,23 @@ func parseProp(name string, raw map[string]any) (propSchema, error) {
 			return ps, err
 		}
 		ps.Items = items
+	case "object":
+		// A free-form object. The platform does not validate inside it: the property is
+		// passed through as the model wrote it. That is the honest reading of a schema the
+		// platform did not author — Playwright MCP uses `{"type":"object","propertyNames":…}`
+		// for a file payload, and refusing the descriptor removed the tool entirely.
+		//
+		// Return early: the keyword loop below would reject the nested constraints
+		// ("propertyNames", "additionalProperties") that this layer deliberately does not
+		// enforce.
+		ps.Type = "object"
+		return ps, nil
+	case "":
+		// No "type": a JSON Schema union, e.g. {"anyOf":[{"type":"string"},{"type":"null"}]}.
+		// Constraining it here would mean re-implementing JSON Schema; the tool's own server
+		// validates its arguments, and this layer's job is to stop malformed STRUCTURE, not
+		// to re-derive someone else's type algebra.
+		ps.Type = ""
 	default:
 		return ps, fmt.Errorf("%w: property %q has unsupported type %q", ErrSchemaInvalid, name, typ)
 	}
@@ -176,6 +193,23 @@ func parseProp(name string, raw map[string]any) (propSchema, error) {
 			if ps.Type != "array" {
 				return ps, fmt.Errorf("%w: property %q uses %q but is not an array", ErrSchemaInvalid, name, key)
 			}
+		case "default", "examples", "title", "format", "deprecated", "readOnly", "writeOnly",
+			"anyOf", "oneOf", "allOf", "const", "propertyNames", "additionalProperties",
+			"minItems", "uniqueItems", "multipleOf", "exclusiveMinimum", "exclusiveMaximum",
+			"minProperties", "maxProperties", "$ref", "$schema":
+			// Keywords this layer does not enforce. Two different reasons, same handling:
+			//
+			//   annotations ("default", "format", "title") describe a value, they do not
+			//   constrain it, so ignoring them cannot admit an invalid argument;
+			//
+			//   structural keywords ("anyOf", "propertyNames", "$ref") DO constrain, but
+			//   re-implementing them would mean re-implementing JSON Schema. The tool's own
+			//   server validates its arguments; this layer's job is to stop malformed
+			//   STRUCTURE, not to re-derive someone else's type algebra.
+			//
+			// They must not be rejected outright: an MCP server publishes a standard
+			// schema. Refusing the descriptor over one of these silently removed real tools
+			// — measured on mcp__playwright__browser_emulate_media and _browser_drop.
 		default:
 			return ps, fmt.Errorf("%w: property %q uses unsupported keyword %q", ErrSchemaInvalid, name, key)
 		}
